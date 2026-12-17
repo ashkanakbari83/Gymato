@@ -18,13 +18,13 @@ const confirmedPayment = (db, predicate) =>
 
 export const isFreeProgram = (program) => Number(program.price) === 0;
 
-/** General program: free, or paid with a confirmed payment. Owners can always open their own. */
+/** General program: free, or paid with a confirmed payment. Owners and existing buyers keep access when unpublished. */
 export function hasGeneralAccess(db, userId, program) {
   if (!program) return false;
   if (program.ownerId === userId) return true;
+  if (confirmedPayment(db, (p) => p.kind === PAYMENT_KIND.GENERAL && p.targetId === program.id && p.athleteId === userId)) return true;
   if (program.status !== PROGRAM_STATUS.PUBLISHED) return false;
-  if (isFreeProgram(program)) return true;
-  return confirmedPayment(db, (p) => p.kind === PAYMENT_KIND.GENERAL && p.targetId === program.id && p.athleteId === userId);
+  return isFreeProgram(program);
 }
 
 /** Custom program: only its athlete, published, with an active subscription backed by a confirmed payment. */
@@ -60,7 +60,7 @@ export function requestPhase(db, request, now = Date.now()) {
  * while the subscription is active; read-only (history kept) once the subscription has expired.
  */
 export function chatState(db, request, now = Date.now()) {
-  if (request.status !== REQUEST_STATUS.ACCEPTED) return 'locked';
+  if (!request || request.status !== REQUEST_STATUS.ACCEPTED) return 'locked';
   const state = subscriptionState(getSubscription(db, request.id), now);
   return state === SUBSCRIPTION_STATUS.EXPIRED || state === SUBSCRIPTION_STATUS.CANCELLED ? 'readonly' : 'open';
 }

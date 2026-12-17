@@ -23,10 +23,12 @@ export async function askDevicePermission() {
  * The notifications that came in since `seenIds` and should be announced to the device: addressed to this user,
  * unread, and not announced before. Newest last, so they appear in the order they happened.
  */
+const timestamp = (value) => (typeof value === 'number' ? value : Date.parse(value) || 0);
+
 export function pickNewNotifications(notifications, userId, seenIds) {
   return (notifications ?? [])
     .filter((n) => n.userId === userId && !n.read && !seenIds.has(n.id))
-    .sort((a, b) => a.createdAt - b.createdAt);
+    .sort((a, b) => timestamp(a.createdAt) - timestamp(b.createdAt));
 }
 
 /** Shown as one banner per notification, but never more than `limit` at once (the rest are summed up by the caller). */

@@ -213,6 +213,9 @@ const statuses = {
   'error.bad_result': ['جواب درگاه درست نبود.', 'The gateway answer is not valid.'],
   'error.price_changed': ['مبلغ عوض شده؛ پرداخت رو دوباره شروع کن.', 'The price changed; please start the payment again.'],
   'error.has_customers': ['این برنامه خریدار یا کاربر داره؛ به‌جای پاک کردن، از انتشار دربیارش.', 'This program has customers; unpublish it instead of deleting.'],
+  'error.not_trainer': ['این بخش مخصوص مربی‌هاست.', 'This is for trainers only.'],
+  'error.no_province': ['اول استان و شهرت رو تو پروفایل بزن.', 'Add your province and city in your profile first.'],
+  'error.already_active': ['اشتراک ویژه‌ت الان فعاله و هنوز به زمان تمدید نرسیده.', 'Your Featured subscription is already active.'],
 };
 
 const home = {

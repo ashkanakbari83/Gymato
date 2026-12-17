@@ -36,8 +36,8 @@ function migrateLegacy(legacy) {
     ...seed,
     theme: legacy.theme ?? seed.theme,
     language: legacy.language ?? seed.language,
-    favorites: legacy.favorites ?? [],
-    sessions: (legacy.sessions ?? []).map(({ programId, ...session }) => session),
+    favorites: Array.isArray(legacy.favorites) ? legacy.favorites : [],
+    sessions: Array.isArray(legacy.sessions) ? legacy.sessions.map(({ programId, ...session }) => session) : [],
   };
 }
 
@@ -53,13 +53,17 @@ function migratePrevious(previous) {
     ...seed,
     theme: previous.theme ?? seed.theme,
     language: previous.language ?? seed.language,
-    favorites: previous.favorites ?? [],
-    sessions: (previous.sessions ?? []).filter((s) => known.has(s.userId)),
+    favorites: Array.isArray(previous.favorites) ? previous.favorites : [],
+    sessions: Array.isArray(previous.sessions) ? previous.sessions.filter((s) => known.has(s.userId)) : [],
   };
 }
 
-/** Collections added after v5 shipped; older saves simply start them empty (additive, no data lost). */
-const ADDED_COLLECTIONS = ['events', 'likes', 'reviews', 'foodLog', 'waterLog'];
+/** Collections that must always be arrays in the saved state (missing ones default to empty). */
+const STATE_COLLECTIONS = [
+  'users', 'exercises', 'decks', 'programs', 'freeLibrary', 'customPrograms', 'requests', 'conversations',
+  'messages', 'payments', 'subscriptions', 'events', 'likes', 'reviews', 'sessions', 'notifications',
+  'favorites', 'foodLog', 'waterLog',
+];
 /** Orders used to be `initiated` / `confirmed`; they are `pending` / `paid` now (same meaning, same data). */
 const LEGACY_PAYMENT_STATUS = { initiated: 'pending', confirmed: 'paid' };
 const normalizePayment = ({ confirmedAt, ...payment }) => ({
@@ -78,8 +82,9 @@ const SEEDED_COLLECTIONS = ['requests', 'subscriptions', 'conversations', 'messa
 
 /** Only the settings that exist today, with their defaults (an old `premiumSlots` from the first admin version is dropped: there is no limit on featured places). */
 function normalizeSettings(saved) {
-  const { commissionRate } = saved ?? {};
-  return { ...DEFAULT_SETTINGS, ...(Number.isFinite(commissionRate) ? { commissionRate } : {}) };
+  const rate = saved?.commissionRate;
+  const valid = typeof rate !== 'boolean' && rate !== '' && rate != null && Number.isInteger(Number(rate)) && Number(rate) >= 0 && Number(rate) <= 50;
+  return { ...DEFAULT_SETTINGS, ...(valid ? { commissionRate: Number(rate) } : {}) };
 }
 
 function addNewSeedContent(state) {
@@ -102,14 +107,18 @@ function addNewSeedContent(state) {
 
 export const withDefaults = (raw) => {
   const state = addNewSeedContent(raw);
+  const collections = Object.fromEntries(STATE_COLLECTIONS.map((key) => [key, Array.isArray(state[key]) ? state[key] : []]));
   return {
-    ...Object.fromEntries(ADDED_COLLECTIONS.map((key) => [key, []])),
     ...state,
-    payments: (state.payments ?? []).map(normalizePayment),
+    ...collections,
+    payments: collections.payments.map(normalizePayment),
     settings: normalizeSettings(state.settings),
     feedback: { ...DEFAULT_FEEDBACK, ...(state.feedback ?? {}) }, // sound / vibration / keep-awake preferences
   };
 };
+
+const isUsableState = (saved) =>
+  saved?.version === STATE_VERSION && Array.isArray(saved.users) && saved.users.length > 0 && Array.isArray(saved.requests);
 
 /** True when starting needs the starter data: nothing saved yet, an older format, or an older seed release. */
 // A first run or an upgrade has to be written once; a plain start already matches what is saved, so it skips that write.
@@ -118,18 +127,18 @@ let firstSave = true;
 let storedBefore = false;
 export function needsSeed() {
   const saved = readJson(STORAGE_KEY);
-  bootNeedsSave = !(saved?.version === STATE_VERSION && saved.users && saved.requests && (saved.seedRelease ?? 1) >= SEED_RELEASE);
+  bootNeedsSave = !(isUsableState(saved) && (saved.seedRelease ?? 1) >= SEED_RELEASE);
   storedBefore = !bootNeedsSave;
   return bootNeedsSave;
 }
 
 export function loadState() {
   const saved = readJson(STORAGE_KEY);
-  if (saved?.version === STATE_VERSION && saved.users && saved.requests) return withDefaults(saved);
+  if (isUsableState(saved)) return withDefaults(saved);
   const previous = readJson(PREVIOUS_STORAGE_KEY);
-  if (previous?.users && previous.requests) return migratePrevious(previous);
+  if (Array.isArray(previous?.users) && Array.isArray(previous?.requests)) return migratePrevious(previous);
   const legacy = readJson(LEGACY_STORAGE_KEY);
-  if (legacy?.users) return migrateLegacy(legacy);
+  if (Array.isArray(legacy?.users)) return migrateLegacy(legacy);
   return createSeedState();
 }
 

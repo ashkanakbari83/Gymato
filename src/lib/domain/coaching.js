@@ -8,8 +8,8 @@ import { buildSessions } from '../programs.js';
 import { canTransition } from '../transitions.js';
 import { byId, fail, nowIso, ok, replaceById, withNotification } from './shared.js';
 
-const between = (value, min, max) => Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max;
-const blank = (value) => value === '' || value == null;
+const between = (value, min, max) => typeof value !== 'boolean' && Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max;
+const blank = (value) => value === '' || value == null || (typeof value === 'string' && !value.trim());
 
 /** Field errors for the athlete's request form. Name, goal, level, training days and the meal-plan choice are required. */
 export function validateRequestForm(form) {
@@ -126,7 +126,7 @@ export function rejectRequest(db, trainerId, requestId, reason = '', now = Date.
   const request = byId(db.requests, requestId);
   if (!request || request.trainerId !== trainerId) return fail('forbidden');
   if (!canTransition('request', request.status, REQUEST_STATUS.REJECTED)) return fail('invalid_transition');
-  const updated = { ...request, status: REQUEST_STATUS.REJECTED, rejectionReason: reason.trim().slice(0, 300), decidedAt: nowIso(now) };
+  const updated = { ...request, status: REQUEST_STATUS.REJECTED, rejectionReason: String(reason ?? '').trim().slice(0, 300), decidedAt: nowIso(now) };
   const trainer = byId(db.users, trainerId);
   const next = withNotification({ ...db, requests: replaceById(db.requests, updated) }, request.athleteId, 'request_rejected', { trainer: trainer.name }, { kind: 'coaching', requestId }, now);
   return ok(next);
@@ -196,12 +196,15 @@ export function saveCustomProgram(db, trainerId, requestId, draft, { publish = f
   const baseOffer = subscription ? { price: subscription.price, renewalPrice: subscription.renewalPrice, durationDays: subscription.durationDays } : request.offer;
   const offer = { ...(baseOffer ?? {}), ...(draft.offer ?? {}) };
   // Frozen once paid, and also while the athlete is at the payment provider (they agreed to these exact terms).
-  if (paidBefore || (subscription && hasPaymentInProgress(db, subscription.id))) Object.assign(offer, { price: subscription.price, durationDays: subscription.durationDays });
+  if (paidBefore) Object.assign(offer, { price: subscription.price, durationDays: subscription.durationDays });
+  if (subscription && hasPaymentInProgress(db, subscription.id)) {
+    Object.assign(offer, { price: subscription.price, renewalPrice: subscription.renewalPrice, durationDays: subscription.durationDays });
+  }
 
   const errors = validateCustomProgram({ ...draft, offer }, { mode: willBePublished ? CUSTOM_MODE.PUBLISH : CUSTOM_MODE.DRAFT });
   if (Object.keys(errors).length) return fail('validation', errors);
 
-  const exercises = [...draft.exercises];
+  const exercises = [...(draft.exercises ?? [])];
   const program = {
     ...(existing ?? {}),
     id: existing?.id ?? uid(),
@@ -258,7 +261,7 @@ export function sendMessage(db, userId, conversationId, text, now = Date.now()) 
   if (!conversation || ![conversation.athleteId, conversation.trainerId].includes(userId)) return fail('forbidden');
   const request = byId(db.requests, conversation.requestId);
   if (chatState(db, request, now) !== 'open') return fail('chat_closed');
-  const body = (text ?? '').trim();
+  const body = String(text ?? '').trim();
   if (!body || body.length > 2000) return fail('invalid_message');
 
   const message = { id: uid(), conversationId, kind: 'text', senderId: userId, text: body, createdAt: nowIso(now) };

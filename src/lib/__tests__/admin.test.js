@@ -83,6 +83,9 @@ test('settings: only an admin changes them, values are checked; there is no cap 
   assert.equal(updateSettings(db, 'kian', { commissionRate: 5 }).error, 'forbidden');
   assert.equal(updateSettings(db, 'adel', { commissionRate: 80 }).error, 'validation');
   assert.equal(updateSettings(db, 'adel', { commissionRate: 2.5 }).error, 'validation');
+  assert.equal(updateSettings(db, 'adel', { commissionRate: '' }).error, 'validation');
+  assert.equal(updateSettings(db, 'adel', { commissionRate: null }).error, 'validation');
+  assert.equal(updateSettings(db, 'adel', { commissionRate: false }).error, 'validation');
   const changed = updateSettings(db, 'adel', { commissionRate: 12 }).db;
   assert.equal(changed.settings.commissionRate, 12);
   assert.equal(platformStats(changed, NOW).commissionRate, 12);

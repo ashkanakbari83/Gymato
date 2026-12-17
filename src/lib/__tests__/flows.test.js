@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canStartProgram, chatState, hasCustomAccess, hasGeneralAccess, requestPhase, subscriptionState } from '../access.js';
 import { DAY_MS, PHASE } from '../constants.js';
-import { claimFreeProgram, deleteGeneralProgram, saveGeneralProgram, setProgramStatus } from '../domain/catalog.js';
+import { claimFreeProgram, deleteGeneralProgram, saveGeneralProgram, setProgramStatus, validateGeneralProgram } from '../domain/catalog.js';
 import { CUSTOM_MODE, acceptRequest, cancelRequest, rejectRequest, saveCustomProgram, sendMessage, submitRequest, validateCustomProgram, validateRequestForm } from '../domain/coaching.js';
 import { applyGatewayResult, attachGatewaySession, cancelPayment, startCheckout } from '../domain/payments.js';
 import { cleanSeed, sendToGateway, serverAnswer, settlePaid } from './helpers.js';
@@ -222,8 +222,23 @@ test('trainers manage only their own general programs; buyers keep access when u
   const d2 = settlePaid(d1, ATHLETE, payment.id, NOW);
   const unpublished = must(setProgramStatus(d2, TRAINER, own.id, 'draft', NOW)).db;
   const program = unpublished.programs.find((p) => p.id === own.id);
-  assert.equal(hasGeneralAccess(unpublished, ATHLETE, program), false, 'unpublished programs are not served');
+  assert.equal(hasGeneralAccess(unpublished, ATHLETE, program), true, 'confirmed buyers keep access when unpublished');
+  assert.equal(hasGeneralAccess(unpublished, 'bardia', program), false, 'non-buyers cannot access unpublished programs');
   assert.equal(deleteGeneralProgram(unpublished, TRAINER, own.id).error, 'has_customers');
+});
+
+test('general program validation rejects blank price and fractional durations; active gateway checkout freezes price and deletion', () => {
+  const db = cleanSeed();
+  const own = db.programs.find((p) => p.id === 'gp-six-pack');
+  assert.equal(validateGeneralProgram({ ...own, price: '' }).price, 'required');
+  assert.equal(validateGeneralProgram({ ...own, daysPerWeek: 3.5 }).daysPerWeek, 'invalid');
+  assert.equal(validateGeneralProgram({ ...own, durationWeeks: 2.2 }).durationWeeks, 'invalid');
+
+  const { db: d1, payment } = must(startCheckout(db, ATHLETE, { kind: 'general_purchase', targetId: own.id }, NOW));
+  const sent = sendToGateway(d1, ATHLETE, payment.id, NOW);
+  const edited = must(saveGeneralProgram(sent, TRAINER, { ...own, price: 0 }, 'published', NOW));
+  assert.equal(edited.program.price, own.price, 'price is frozen while a buyer is at the gateway');
+  assert.equal(deleteGeneralProgram(sent, TRAINER, own.id).error, 'has_customers', 'cannot delete while payment is at the gateway');
 });
 
 test('request: the meal-plan choice is stored on the request and kept as asked', () => {
@@ -258,7 +273,7 @@ test('custom program: saving without exercises works as a draft but is refused w
   assert.equal(sent.error, 'validation');
   assert.equal(sent.fields.exercises, 'no_exercises');
   assert.equal(db.customPrograms.length, 0, 'a refused proposal stores nothing');
-  const saved = must(saveCustomProgram(db, TRAINER, request.id, bare, {}, NOW));
+  const saved = must(saveCustomProgram(db, TRAINER, request.id, { ...draft, exercises: undefined }, {}, NOW));
   assert.equal(saved.db.customPrograms[0].status, 'draft');
   assert.equal(saved.db.subscriptions.length, 0, 'a draft does not create a subscription');
 });
@@ -345,7 +360,24 @@ test('payment: the trainer cannot change price or duration while the athlete is 
   const sent = sendToGateway(started.db, ATHLETE, started.payment.id, NOW);
   const edited = must(saveCustomProgram(sent, TRAINER, state.request.id, { ...draft, offer: { price: 1, renewalPrice: 2, durationDays: 90 } }, {}, NOW));
   assert.equal(edited.db.subscriptions[0].price, sub.price, 'price is frozen while a payment is in progress');
+  assert.equal(edited.db.subscriptions[0].renewalPrice, sub.renewalPrice, 'renewalPrice is also frozen while a payment is in progress');
   assert.equal(edited.db.subscriptions[0].durationDays, sub.durationDays);
   // Both people can read the order: same record, scoped by the request's subscription.
   assert.equal(edited.db.payments.filter((p) => p.targetId === sub.id)[0].status, 'pending');
+});
+
+test('payment: paid order checks gatewayRef even on replay, and duplicate already-owned general purchase fails review', () => {
+  const db = cleanSeed();
+  const own = db.programs.find((p) => p.id === 'gp-six-pack');
+  const a = must(startCheckout(db, ATHLETE, { kind: 'general_purchase', targetId: own.id }, NOW));
+  const sentA = sendToGateway(a.db, ATHLETE, a.payment.id, NOW);
+  const paid = settlePaid(sentA, ATHLETE, a.payment.id, NOW);
+  assert.equal(applyGatewayResult(paid, ATHLETE, serverAnswer(paid, a.payment.id, { gatewayRef: 'wrong-ref' }), NOW).error, 'reference_mismatch');
+
+  // Simulate a stale second pending order for the same program (e.g. restored/concurrent session)
+  const secondOrder = { ...a.payment, id: 'dup-order', status: 'pending', gateway: 'test', gatewayRef: 'dup-ref' };
+  const withDup = { ...paid, payments: [secondOrder, ...paid.payments] };
+  const res = must(applyGatewayResult(withDup, ATHLETE, { orderId: 'dup-order', status: 'paid', amount: own.price, gatewayRef: 'dup-ref' }, NOW));
+  assert.equal(res.outcome, 'failed');
+  assert.equal(res.needsReview, true);
 });
