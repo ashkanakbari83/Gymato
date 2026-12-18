@@ -536,9 +536,43 @@
 .tone-violet { --tone: #7c3aed; }
 .tone-slate { --tone: #475569; }
 :root[data-theme="dark"] .svc-badge { border-color: var(--bg); }
+/* Desktop: the page is wide, so the launcher uses it. Everything sits on the same four columns: the four main services
+   on top (big icons), then every small tile as a card with the icon beside its label, so the edges line up all the way down. */
 @media (min-width: 900px) {
-  .svc-main { grid-template-columns: repeat(4, minmax(0, 120px)); justify-content: space-around; }
-  .svc-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .svc-wrap { gap: 26px; }
+  .svc-main { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 14px; border-radius: 24px; }
+  .svc-main .svc { padding: 20px 8px 16px; gap: 12px; border-radius: 18px; }
+  .svc.big .svc-icon { width: 72px; height: 72px; border-radius: 22px; }
+  .svc.big .svc-label { font-size: 1.02rem; }
+  .svc-group { gap: 12px; }
+  .svc-title { font-size: 1.05rem; color: var(--ink); }
+  .svc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .svc-grid .svc {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-auto-flow: column;
+    align-items: center;
+    justify-items: start;
+    gap: 14px;
+    min-height: 76px;
+    padding: 14px 16px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+  }
+  .svc-grid .svc-icon { width: 48px; height: 48px; border-radius: 15px; }
+  .svc-grid .svc-label { font-size: 0.95rem; text-align: start; text-wrap: pretty; }
+  .svc-badge { inset-block-start: -8px; }
+}
+@media (min-width: 900px) and (hover: hover) {
+  .svc { transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
+  .svc:hover { background: var(--soft); }
+  .svc-grid .svc:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); box-shadow: 0 8px 20px -14px rgba(14, 16, 19, 0.45); transform: translateY(-1px); }
+}
+/* Narrow desktop windows (sidebar plus content under ~1100px): slightly tighter cards so labels keep one or two lines. */
+@media (min-width: 900px) and (max-width: 1099px) {
+  .svc-grid .svc { gap: 10px; padding: 12px; }
+  .svc-grid .svc-icon { width: 42px; height: 42px; border-radius: 13px; }
+  .svc-grid .svc-label { font-size: 0.88rem; }
 }
 @media (prefers-reduced-motion: reduce) { .svc-icon { transition: none; } }
 
