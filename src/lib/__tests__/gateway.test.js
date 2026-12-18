@@ -27,9 +27,12 @@ test('a session request never carries an amount; the server reads the price itse
   assert.equal(session.gatewayRef, 'R1');
 });
 
-test('a session answer that is malformed or redirects to a non-https page is refused', async () => {
+test('a session answer that is malformed or redirects to a non-https or relative page is refused', async () => {
   assert.equal(await code(gw(reply({ gatewayRef: 'R1', redirectUrl: 'javascript:alert(1)' })).createSession(order)), 'bad_response');
   assert.equal(await code(gw(reply({ gatewayRef: 'R1', redirectUrl: 'http://evil.example/' })).createSession(order)), 'bad_response');
+  assert.equal(await code(gw(reply({ gatewayRef: 'R1', redirectUrl: '//evil.example/phish' })).createSession(order)), 'bad_response');
+  assert.equal(await code(gw(reply({ gatewayRef: 'R1', redirectUrl: '/relative' })).createSession(order)), 'bad_response');
+  assert.equal(await code(gw(reply({ gatewayRef: 'R1', redirectUrl: '' })).createSession(order)), 'bad_response');
   assert.equal(await code(gw(reply({ redirectUrl: 'https://bank.example/' })).createSession(order)), 'bad_response');
   assert.equal(await code(gw(reply({}, false, 500)).createSession(order)), 'http_500');
   assert.equal(await code(gw(async () => { throw new Error('offline'); }).createSession(order)), 'network');

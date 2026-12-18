@@ -152,3 +152,12 @@ test('abs release: older saves gain the new exercises and programs once, without
   assert.equal(twice.exercises.length, once.exercises.length);
   assert.equal(twice.programs.length, once.programs.length);
 });
+
+test('withDefaults fills missing core collections and drops invalid commissionRate settings', async () => {
+  const { withDefaults } = await import('../storage.js');
+  const minimal = withDefaults({ seedRelease: 4, settings: { commissionRate: 999 } });
+  assert.deepEqual(minimal.notifications, []);
+  assert.deepEqual(minimal.subscriptions, []);
+  assert.deepEqual(minimal.sessions, []);
+  assert.equal(minimal.settings.commissionRate, 10);
+});

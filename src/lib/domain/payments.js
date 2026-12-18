@@ -143,10 +143,11 @@ export function applyGatewayResult(db, athleteId, result, now = Date.now()) {
   const payment = byId(db.payments, result?.orderId);
   if (!payment || payment.athleteId !== athleteId) return fail('forbidden');
 
-  if (payment.status === PAYMENT_STATUS.PAID) return result.status === 'paid' ? ok(db, { outcome: 'already_paid' }) : fail('invalid_transition');
-  if (payment.status !== PAYMENT_STATUS.PENDING) return fail('invalid_transition'); // failed / cancelled orders stay closed
+  if (payment.status !== PAYMENT_STATUS.PENDING && payment.status !== PAYMENT_STATUS.PAID) return fail('invalid_transition'); // failed / cancelled orders stay closed
   if (!payment.gatewayRef) return fail('no_gateway_session'); // never sent to a provider, so nothing can have been paid
   if (result.gatewayRef !== payment.gatewayRef) return fail('reference_mismatch');
+
+  if (payment.status === PAYMENT_STATUS.PAID) return result.status === 'paid' ? ok(db, { outcome: 'already_paid' }) : fail('invalid_transition');
 
   if (result.status === 'pending') return ok(db, { outcome: 'pending' });
   if (result.status === 'failed' || result.status === 'cancelled') {
@@ -159,10 +160,9 @@ export function applyGatewayResult(db, athleteId, result, now = Date.now()) {
   if (result.amount !== payment.amount) {
     return ok({ ...db, payments: setStatus(db, payment, PAYMENT_STATUS.FAILED, { failureReason: 'amount_mismatch', needsReview: true }, now) }, { outcome: 'failed', needsReview: true });
   }
-  // Something unlocked it another way meanwhile (e.g. the period was already paid): do not activate a second time.
+  // Something unlocked it another way meanwhile (e.g. already owned or period already paid): do not activate a second time.
   const target = resolveTarget(db, athleteId, payment.kind, payment.targetId, now);
-  const stale = target.error && !(payment.kind === PAYMENT_KIND.GENERAL && target.error === 'already_owned');
-  if (stale) return ok({ ...db, payments: setStatus(db, payment, PAYMENT_STATUS.FAILED, { failureReason: target.error, needsReview: true }, now) }, { outcome: 'failed', needsReview: true });
+  if (target.error) return ok({ ...db, payments: setStatus(db, payment, PAYMENT_STATUS.FAILED, { failureReason: target.error, needsReview: true }, now) }, { outcome: 'failed', needsReview: true });
 
   return activate(db, payment, now);
 }

@@ -131,14 +131,19 @@ export function monthlyRevenue(db, now = Date.now(), months = 6) {
  */
 export function updateSettings(db, adminId, patch) {
   if (!isAdmin(db.users.find((u) => u.id === adminId))) return fail('forbidden');
+  if (!patch || typeof patch !== 'object') return fail('validation', {});
   const fields = {};
   const clean = {};
   for (const key of Object.keys(SETTING_LIMITS)) {
     if (!(key in patch)) continue;
-    const value = Number(patch[key]);
+    const raw = patch[key];
+    const value = Number(raw);
     const { min, max } = SETTING_LIMITS[key];
-    if (!Number.isInteger(value) || value < min || value > max) fields[key] = 'invalid';
-    else clean[key] = value;
+    if (typeof raw === 'boolean' || raw === null || String(raw).trim() === '' || !Number.isInteger(value) || value < min || value > max) {
+      fields[key] = 'invalid';
+    } else {
+      clean[key] = value;
+    }
   }
   if (Object.keys(fields).length) return fail('validation', fields);
   return ok({ ...db, settings: { ...DEFAULT_SETTINGS, ...(db.settings ?? {}), ...clean } });
